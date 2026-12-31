@@ -1,0 +1,40 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Unzip newest source and find project
+        run: |
+          shopt -s nullglob nocaseglob
+          ZIP=""; NEW=0
+          for f in *.zip; do
+            T=$(git log -1 --format=%ct -- "$f")
+            if [ "${T:-0}" -ge "$NEW" ]; then NEW=${T:-0}; ZIP="$f"; fi
+          done
+          ROOT=.
+          if [ -n "$ZIP" ]; then
+            echo "Using $ZIP"
+            ROOT=_src
+            unzip -q -o "$ZIP" -d "$ROOT"
+          fi
+          FILE=$(find "$ROOT" -name settings.gradle -not -path '*/__MACOSX/*' | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "settings.gradle not found"
+            find "$ROOT" -not -path '*/.git/*'
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$FILE")" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.13'}
+      - run: gradle assembleDebug --stacktrace
+        working-directory: ${{ env.PROJECT_DIR }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WakeSpark-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
